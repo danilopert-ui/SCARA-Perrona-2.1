@@ -1,0 +1,25 @@
+# Credenciales Wi-Fi: nunca se suben
+secretos.h
+
+# PlatformIO / compilación
+.pio/
+.vscode/
+*.o
+*.bin
+*.elf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
+config_*.json
+
+# Resultados locales de pruebas
+resultados_ia_esp32.csv
+ia/pruebas/prueba_host
+ia/pruebas/prueba_buffer
+
+# Archivos temporales de Office
+~$*

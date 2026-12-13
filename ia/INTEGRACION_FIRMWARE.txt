@@ -1,0 +1,53 @@
+IA EMBEBIDA - SCARA PERRONA 2.1
+Clasificador del estado del enlace Wi-Fi en el ESP32-S3 (inferencia en el borde)
+=================================================================================
+
+QUÉ HACE
+Cada 500 ms el ESP32 calcula 6 características con datos que él mismo mide:
+  1. intervalo medio entre los últimos 16 latidos de Haru (ms)
+  2. desviación estándar de esos intervalos (ms)
+  3. intervalo máximo (ms)
+  4. fracción de intervalos mayores a 700 ms
+  5. tiempo desde el último latido (ms)
+  6. RSSI de la PC conectada (dBm, promedio de 2 s)
+y una red neuronal 6-8-3 (83 parámetros) clasifica el enlace en:
+  0 ESTABLE   1 DEGRADADO   2 CORTE (antes de que dispare el watchdog de 2.5 s)
+
+ARCHIVOS
+  ia_enlace.hpp            Modelo y cálculo de características (C++, sin bibliotecas externas)
+  demo_ia_esp32/           Proyecto PlatformIO independiente para demostrar la IA en la PCB
+  probar_enlace.py         Script de prueba desde la PC (estable -> degradado -> corte -> estable)
+  entrenar.py, exportar.py Entrenamiento del modelo y generación de ia_enlace.hpp
+
+PRUEBA RÁPIDA (sin tocar el firmware del robot)
+  1. Abrir demo_ia_esp32 en VS Code + PlatformIO y subirlo al ESP32-S3 (motores apagados).
+  2. Conectar la PC a la red SCARA_IA_DEMO (contraseña perrona2026).
+  3. python probar_enlace.py
+  4. Revisar el monitor serial (115200) y el archivo resultados_ia_esp32.csv.
+     Tomar captura del monitor y anotar el tiempo de inferencia en microsegundos.
+
+INTEGRACIÓN EN EL FIRMWARE DEL ROBOT (main.cpp de la instalación real)
+  a) Copiar ia_enlace.hpp a la carpeta src/ (junto a smooth_core.hpp).
+  b) Después de los #include agregar:
+        #include "ia_enlace.hpp"
+        #include <esp_wifi.h>
+        IAEnlace ia;
+        volatile uint8_t iaClase = 0;
+        float rssiEstacion(){ wifi_sta_list_t l;
+            if(esp_wifi_ap_get_sta_list(&l)==ESP_OK && l.num>0) return l.sta[0].rssi; return -90; }
+  c) En latidoWeb(), justo después de:   if(ok)s.latido=ahora;
+     agregar:                             if(ok) ia.latido(ahora);
+  d) En loop(), cada 500 ms (fuera de la sección crítica):
+        static uint32_t tIA=0;
+        if(millis()-tIA>=500){ tIA+=500; ia.rssi(rssiEstacion()); iaClase=ia.inferir(millis()); }
+  e) Al inicio de aceptarNueva() (rutas /abs y /seq):
+        if(iaClase==2){ responder(409,"IA: enlace en corte, orden pospuesta"); return; }
+  f) En statusWeb(), al armar el JSON, agregar el campo:
+        j+=",\"ia\":"; j+=String(iaClase);
+  El watchdog de 2.5 s, los finales NC y las demás protecciones NO se modifican:
+  la IA solo pospone órdenes nuevas y avisa; no sustituye ninguna protección.
+
+LIMITACIONES
+  El modelo se entrenó con un simulador del enlace calibrado con las mediciones de ping
+  del equipo (canal 1 y canal 6). Conviene registrar latidos reales con el robot en uso
+  y reentrenar con esos datos.
